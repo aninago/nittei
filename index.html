@@ -48,6 +48,22 @@
   .badges { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
   .badge { min-width: 50px; text-align: center; border-radius: 6px; padding: 3px 6px; font-weight: 800; font-size: 12px; }
   .err { color: #B3261E; font-weight: 700; }
+  .evhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .evhead b { font-size: 18px; }
+  .evsub { font-size: 13px; color: var(--sub); }
+  .tag { font-size: 11px; font-weight: 800; color: #fff; background: var(--green); border-radius: 6px; padding: 2px 6px; }
+  .attrow { display: flex; gap: 6px; }
+  .att { flex: 1; min-height: 46px; border-radius: 10px; border: 2px solid var(--line); background: #fff; color: #33404B;
+         font-size: 15px; font-weight: 800; font-family: inherit; }
+  .att.y.on { background: var(--green); border-color: var(--green); color: #fff; }
+  .att.m.on { background: var(--orange); border-color: var(--orange); color: #fff; }
+  .att.n.on { background: var(--gray); border-color: var(--gray); color: #fff; }
+  .who { font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+  .who .cnt { font-weight: 800; }
+  .names { display: flex; flex-wrap: wrap; gap: 4px; }
+  .names span { background: #E3F4EC; color: #0B6B4A; border-radius: 12px; padding: 3px 9px; font-size: 12px; font-weight: 700; }
+  .names span.me { background: var(--green); color: #fff; }
+  .ok { color: var(--green); font-weight: 800; }
   button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
 </style>
 </head>
@@ -58,7 +74,7 @@
 <script>
 {
   // ===== ここだけ書き換えてね =====
-  const GAS_URL = 'https://script.google.com/macros/s/AKfycbzawEtKCWUFE4bDyX70u9VvFk1y7Sa25rLw6djeoW8UmJkbcr0pzkAY3fu4BJ0k9PRySg/exec';   // https://script.google.com/macros/s/.../exec
+  const GAS_URL = 'ここにGASのウェブアプリのURLを入れる';   // https://script.google.com/macros/s/.../exec
   const LIFF_ID = '2013097954-8xfrioQY';                     // 本番用のLIFF ID
   // ================================
 
@@ -100,7 +116,7 @@
       const inner = new URLSearchParams(st.includes('?') ? st.slice(st.indexOf('?') + 1) : st);
       inner.forEach((v, k) => { if (!p.get(k)) p.set(k, v); });
     }
-    return { gid: p.get('gid') || '', g: p.get('g') || '' };
+    return { gid: p.get('gid') || '', g: p.get('g') || '', m: p.get('m') || '' };
   };
 
   const post = (obj) => fetch(GAS_URL, {
@@ -250,6 +266,87 @@
     return svg;
   };
 
+  // ---------- 参加確認のページ ----------
+  const att = { title: '', events: [], picks: {}, saving: false };
+  const ATT = { y: '参加する', m: 'たぶん', n: '行けない' };
+  const attCacheKey = () => 'nittei-att:' + state.gid + '|' + state.g;
+
+  const renderAtt = (notice, ok) => {
+    const header = el('header', {},
+      el('div', { class: 'sub', text: '参加確認' }),
+      el('h1', { text: att.title }));
+    const main = el('main', {},
+      notice ? el('p', { class: ok ? 'note ok' : 'note err', id: 'msg', text: notice }) : null,
+      att.events.length ? att.events.map(renderEvent) : el('p', { class: 'note', text: 'これからのオフ会はまだないよ' }),
+      el('p', { class: 'note', text: '「たぶん」は開催するかどうかの人数には入らないよ。グループには何も出ないから安心してね' }));
+    const changed = att.events.some(ev => att.picks[ev.key] && att.picks[ev.key] !== ev.my);
+    const btn = el('button', { class: 'primary', type: 'button', id: 'send', onclick: attSend }, att.saving ? '保存中…' : '送信する');
+    if (!changed || att.saving) btn.disabled = true;
+    app.replaceChildren(header, main, att.events.length ? el('footer', {}, btn) : null);
+  };
+
+  const renderEvent = (ev) => {
+    const pick = att.picks[ev.key] || ev.my;
+    const box = el('section', { class: 'day' });
+    box.append(el('div', { class: 'evhead' },
+      el('b', { text: ev.label }),
+      ev.status === '開催決定' ? el('span', { class: 'tag', text: '開催決定🎉' }) : null));
+    box.append(el('div', { class: 'evsub', text: [ev.showVenue ? ev.venue : '', ev.time].filter(Boolean).join('　') }));
+    box.append(el('div', { class: 'attrow' }, ['y', 'm', 'n'].map(v => el('button', {
+      class: 'att ' + v + (pick === v ? ' on' : ''), type: 'button', 'aria-pressed': String(pick === v),
+      onclick: () => { att.picks[ev.key] = v; renderAtt(); }
+    }, ATT[v]))));
+    const who = el('div', { class: 'who' },
+      el('div', { class: 'cnt', text: '参加 ' + ev.count + '人' + (ev.staff ? '（運営' + ev.staff + '人ふくむ）' : '') }),
+      ev.going.length ? el('div', { class: 'names' }, ev.going.map(g => el('span', { class: g.me ? 'me' : '', text: g.me ? 'あなた' : g.name })))
+                      : el('div', { class: 'note', style: 'text-align:left', text: 'まだだれもいないよ。一番乗りしよ！' }),
+      el('div', { class: 'note', style: 'text-align:left', text: 'たぶん ' + ev.maybe + '人・行けない ' + ev.no + '人' }));
+    box.append(who);
+    return box;
+  };
+
+  // 押したらすぐ自分のぶんを画面に反映して、裏で保存する
+  const attSend = async () => {
+    const answers = {};
+    att.events.forEach(ev => {
+      const v = att.picks[ev.key];
+      if (!v || v === ev.my) return;
+      answers[ev.key] = v;
+      const was = ev.my;
+      if (was === 'y') { ev.going = ev.going.filter(g => !g.me); ev.count = String(Math.max(0, Number(ev.count) - 1)); }
+      if (was === 'm') ev.maybe--;
+      if (was === 'n') ev.no--;
+      if (v === 'y') { ev.going.push({ name: 'あなた', me: true }); ev.count = String(Number(ev.count) + 1); }
+      if (v === 'm') ev.maybe++;
+      if (v === 'n') ev.no++;
+      ev.my = v;
+    });
+    if (!Object.keys(answers).length) return;
+    att.saving = true; renderAtt('保存中…ちょっとだけ待ってね', true);
+    try {
+      await ready;
+      const r = await api({ action: 'attSave', answers });
+      if (!r.ok) throw new Error(r.error || '保存できなかったよ');
+      att.saving = false; att.title = r.title; att.events = r.events; att.picks = {};
+      try { localStorage.setItem(attCacheKey(), JSON.stringify(r)); } catch (e) {}
+      renderAtt('保存できたよ✓', true);
+    } catch (e) {
+      att.saving = false;
+      renderAtt((e && e.message) || '保存できなかったよ。電波のいいところでもう一度押してね');
+    }
+  };
+
+  const attStart = async (cached) => {
+    if (cached) { att.title = cached.title; att.events = cached.events; renderAtt(); }
+    const r = await api({ action: 'attLoad' });
+    if (!r.ok) { showMessage(r.error || '読み込めなかったよ', true); return; }
+    if (att.saving) return;
+    att.title = r.title; att.events = r.events;
+    Object.keys(att.picks).forEach(k => { if (!r.events.some(ev => ev.key === k)) delete att.picks[k]; });
+    renderAtt();
+    try { localStorage.setItem(attCacheKey(), JSON.stringify(r)); } catch (e) {}
+  };
+
   // ---------- はじめに ----------
   const showData = (r, notice) => {
     state.round = r.round; state.venue = r.venue; state.days = r.days; state.answers = r.answers || {};
@@ -263,8 +360,13 @@
 
     // 前に開いたことがあれば、LINEの準備を待たずにすぐ出す
     const p0 = readParams();
-    state.gid = p0.gid; state.g = p0.g;
-    const cached = state.gid ? loadCache() : null;
+    state.gid = p0.gid; state.g = p0.g; state.m = p0.m;
+    let attCached = null;
+    if (state.m === 'att') {
+      try { attCached = JSON.parse(localStorage.getItem(attCacheKey()) || 'null'); } catch (e) {}
+      if (attCached) { att.title = attCached.title; att.events = attCached.events; renderAtt(); }
+    }
+    const cached = state.gid && state.m !== 'att' ? loadCache() : null;
     if (cached && cached.days && cached.days.length) showData(cached, '');
 
     try {
@@ -273,8 +375,9 @@
       state.idToken = liff.getIDToken();
       tokenReady();
       const p = readParams();
-      if (p.gid) { state.gid = p.gid; state.g = p.g; }
+      if (p.gid) { state.gid = p.gid; state.g = p.g; state.m = p.m; }
       if (!state.gid) { showMessage('グループのカードのボタンから開いてね', true); return; }
+      if (state.m === 'att') { await attStart(null); return; }
 
       const r = await api({ action: 'load' });
       if (!r.ok) { showMessage(r.error || '読み込めなかったよ', true); return; }
@@ -291,7 +394,7 @@
       saveCache();
     } catch (e) {
       tokenReady(); // 送信待ちがあれば、止まらずにエラーを出す
-      if (!cached) showMessage('読み込めなかったよ。いったん閉じて、もう一度開いてね（' + (e.message || e) + '）', true);
+      if (!cached && !attCached) showMessage('読み込めなかったよ。いったん閉じて、もう一度開いてね（' + (e.message || e) + '）', true);
     }
   };
   start();
