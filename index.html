@@ -2,20 +2,250 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>日程調整</title>
 <style>
-  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-         font-family: system-ui, -apple-system, "Hiragino Sans", sans-serif; background: #F6F8FA; color: #1B2228; }
-  .box { background: #fff; border-radius: 16px; padding: 32px 28px; text-align: center; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
-  h1 { margin: 0 0 8px; font-size: 24px; color: #0E8A5F; }
-  p { margin: 0; font-size: 15px; color: #4A5560; }
+  :root { --green:#0E8A5F; --orange:#E8892B; --gray:#8A949E; --ink:#1B2228; --sub:#4A5560; --bg:#F6F8FA; --line:#D5DCE3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; -webkit-text-size-adjust: 100%; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--green); color: #fff; padding: 14px 16px 12px; }
+  header .sub { font-size: 12px; opacity: .9; }
+  header h1 { margin: 2px 0 0; font-size: 22px; }
+  .bar { margin-top: 8px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.3); overflow: hidden; }
+  .bar > div { height: 100%; background: #fff; width: 0; transition: width .2s; }
+  .count { font-size: 11px; margin-top: 4px; }
+  main { padding: 10px 10px 110px; display: flex; flex-direction: column; gap: 10px; }
+  .day { background: #fff; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .dayhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .dayhead b { font-size: 16px; }
+  .both { min-height: 34px; padding: 0 12px; border-radius: 17px; border: 2px solid var(--green); background: #fff;
+          color: var(--green); font-weight: 700; font-size: 12px; font-family: inherit; }
+  .both.on { background: var(--green); color: #fff; }
+  .slot { display: flex; align-items: center; gap: 6px; }
+  .slot .lbl { flex: 1; min-width: 0; font-size: 13px; line-height: 1.25; }
+  .slot .lbl small { color: var(--sub); font-size: 12px; }
+  .ans { width: 48px; height: 44px; border-radius: 10px; border: 2px solid var(--line); background: #fff; color: #33404B;
+         font-size: 19px; font-weight: 800; font-family: inherit; }
+  .ans.o.on { background: var(--green); border-color: var(--green); color: #fff; }
+  .ans.t.on { background: var(--orange); border-color: var(--orange); color: #fff; }
+  .ans.x.on { background: var(--gray); border-color: var(--gray); color: #fff; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #E6EBF0;
+           padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+  .primary { width: 100%; min-height: 50px; border: 0; border-radius: 12px; background: var(--green); color: #fff;
+             font-size: 17px; font-weight: 800; font-family: inherit; }
+  .primary:disabled { opacity: .6; }
+  .secondary { width: 100%; min-height: 46px; border: 2px solid var(--green); border-radius: 12px; background: #fff;
+               color: var(--green); font-size: 15px; font-weight: 800; font-family: inherit; }
+  .note { font-size: 12px; color: var(--sub); text-align: center; }
+  .center { min-height: 70vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 12px; padding: 24px; text-align: center; }
+  .chips { display: flex; gap: 6px; width: 100%; max-width: 360px; }
+  .chips span { flex: 1; text-align: center; border-radius: 8px; padding: 6px 0; font-weight: 800; font-size: 14px; color: #fff; }
+  .list { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; justify-content: space-between; align-items: center; background: #fff; border-radius: 10px;
+         padding: 8px 10px; font-size: 13px; gap: 8px; }
+  .badges { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+  .badge { min-width: 50px; text-align: center; border-radius: 6px; padding: 3px 6px; font-weight: 800; font-size: 12px; }
+  .err { color: #B3261E; font-weight: 700; }
+  button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
 </style>
 </head>
 <body>
-  <div class="box">
-    <h1>準備OK！</h1>
-    <p>ここに日程調整の回答ページを置くよ</p>
-  </div>
+<div id="app"><div class="center"><p class="note">読み込み中…</p></div></div>
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script>
+{
+  // ===== ここだけ書き換えてね =====
+  const GAS_URL = 'ここにGASのウェブアプリのURLを入れる';   // https://script.google.com/macros/s/.../exec
+  const LIFF_ID = '2013097954-8xfrioQY';                     // 本番用のLIFF ID
+  // ================================
+
+  const app = document.getElementById('app');
+  const MARK = { o: '○', t: '△', x: '×' };
+  const COLOR = { o: '#0E8A5F', t: '#E8892B', x: '#8A949E' };
+  const state = { idToken: '', gid: '', g: '', round: '', venue: '', days: [], answers: {} };
+
+  const el = (tag, attrs, ...kids) => {
+    const n = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => {
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v);
+    });
+    kids.flat().forEach(c => { if (c != null) n.append(c); });
+    return n;
+  };
+
+  const showMessage = (text, isError) => {
+    app.replaceChildren(el('div', { class: 'center' }, el('p', { class: isError ? 'err' : 'note', text })));
+  };
+
+  // URLの ?gid=...&g=...（LINEから開いたときは liff.state の中に入っていることもある）
+  const readParams = () => {
+    const p = new URLSearchParams(location.search);
+    const st = p.get('liff.state');
+    if (st) {
+      const inner = new URLSearchParams(st.includes('?') ? st.slice(st.indexOf('?') + 1) : st);
+      inner.forEach((v, k) => { if (!p.get(k)) p.set(k, v); });
+    }
+    return { gid: p.get('gid') || '', g: p.get('g') || '' };
+  };
+
+  const api = async (payload) => {
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // GASに送るときはこれにしておく
+      body: JSON.stringify(Object.assign({ idToken: state.idToken, gid: state.gid, g: state.g }, payload))
+    });
+    return res.json();
+  };
+
+  const totalSlots = () => state.days.reduce((n, d) => n + d.slots.length, 0);
+  const answeredSlots = () => state.days.reduce((n, d) => n + d.slots.filter(s => state.answers[d.ymd + '|' + s.key]).length, 0);
+
+  // ---------- 回答画面 ----------
+  const renderForm = (notice) => {
+    const header = el('header', {},
+      el('div', { class: 'sub', text: '第' + state.round + '回 日程調整' }),
+      el('h1', { text: state.venue }),
+      el('div', { class: 'bar' }, el('div', { id: 'bar' })),
+      el('div', { class: 'count', id: 'count' })
+    );
+    const main = el('main', {},
+      notice ? el('p', { class: 'note', text: notice }) : null,
+      state.days.map(renderDay),
+      el('p', { class: 'note', text: '押したところをもう一回押すと、選ぶのをやめられるよ' })
+    );
+    const sendBtn = el('button', { class: 'primary', type: 'button', id: 'send', onclick: send }, '送信する');
+    app.replaceChildren(header, main, el('footer', {}, sendBtn));
+    updateCount();
+  };
+
+  const renderDay = (d) => {
+    const box = el('section', { class: 'day' });
+    const both = d.slots.length > 1
+      ? el('button', { class: 'both', type: 'button', onclick: () => {
+          d.slots.forEach(s => { state.answers[d.ymd + '|' + s.key] = 'o'; });
+          box.replaceWith(renderDay(d)); updateCount();
+        } }, '昼も夜も○')
+      : null;
+    if (both && d.slots.every(s => state.answers[d.ymd + '|' + s.key] === 'o')) both.classList.add('on');
+    box.append(el('div', { class: 'dayhead' }, el('b', { text: d.label }), both));
+    d.slots.forEach(s => {
+      const key = d.ymd + '|' + s.key;
+      const btns = ['o', 't', 'x'].map(v => {
+        const b = el('button', {
+          class: 'ans ' + v + (state.answers[key] === v ? ' on' : ''), type: 'button',
+          'aria-label': d.label + ' ' + s.name + ' ' + { o: '参加できる', t: 'たぶん', x: '参加できない' }[v],
+          onclick: () => {
+            state.answers[key] = state.answers[key] === v ? undefined : v;
+            if (!state.answers[key]) delete state.answers[key];
+            box.replaceWith(renderDay(d)); updateCount();
+          }
+        }, MARK[v]);
+        return b;
+      });
+      box.append(el('div', { class: 'slot' },
+        el('div', { class: 'lbl' }, el('b', { text: s.name }), el('br'), el('small', { text: s.time })),
+        btns));
+    });
+    return box;
+  };
+
+  const updateCount = () => {
+    const a = answeredSlots(), t = totalSlots();
+    const c = document.getElementById('count'); if (c) c.textContent = a + ' / ' + t + '枠 回答ずみ';
+    const b = document.getElementById('bar'); if (b) b.style.width = (t ? Math.round(a / t * 100) : 0) + '%';
+  };
+
+  // ---------- 送信 ----------
+  const send = async () => {
+    const btn = document.getElementById('send');
+    if (!answeredSlots()) { alertInline('○△×を1つ以上選んでから送信してね'); return; }
+    btn.disabled = true; btn.textContent = '送信中…';
+    try {
+      const r = await api({ action: 'save', r: state.round, answers: state.answers });
+      if (!r.ok) throw new Error(r.error || '送信できなかったよ');
+      renderDone();
+    } catch (e) {
+      btn.disabled = false; btn.textContent = '送信する';
+      alertInline(e.message || '送信できなかったよ。電波のいいところでもう一度押してね');
+    }
+  };
+
+  const alertInline = (msg) => {
+    let n = document.getElementById('msg');
+    if (!n) { n = el('p', { id: 'msg', class: 'note err' }); document.querySelector('footer').prepend(n); }
+    n.textContent = msg;
+  };
+
+  // ---------- 送信できた画面 ----------
+  const renderDone = () => {
+    const cnt = { o: 0, t: 0, x: 0, n: 0 };
+    state.days.forEach(d => d.slots.forEach(s => { cnt[state.answers[d.ymd + '|' + s.key] || 'n']++; }));
+    const rows = state.days.map(d => el('div', { class: 'row' },
+      el('b', { text: d.label }),
+      el('span', { class: 'badges' }, d.slots.map(s => {
+        const v = state.answers[d.ymd + '|' + s.key];
+        const b = el('span', { class: 'badge', text: (d.slots.length > 1 ? s.name + ' ' : '') + (v ? MARK[v] : '未') });
+        b.style.background = v ? COLOR[v] : '#EEF1F4'; b.style.color = v ? '#fff' : '#8A949E';
+        return b;
+      }))));
+    const chip = (label, bg, fg) => { const s = el('span', { text: label }); s.style.background = bg; if (fg) s.style.color = fg; return s; };
+    app.replaceChildren(el('div', { class: 'center' },
+      el('div', {}, checkIcon()),
+      el('h2', { text: '送信できたよ！', style: 'margin:0;font-size:22px' }),
+      el('p', { class: 'note', text: state.venue + ' ・ 第' + state.round + '回 日程調整' }),
+      el('div', { class: 'chips' },
+        chip('○ ' + cnt.o, COLOR.o), chip('△ ' + cnt.t, COLOR.t), chip('× ' + cnt.x, COLOR.x), chip('未 ' + cnt.n, '#EEF1F4', '#4A5560')),
+      el('div', { class: 'list' }, rows),
+      el('button', { class: 'secondary', type: 'button', style: 'max-width:420px', onclick: () => renderForm() }, '回答を直す'),
+      el('button', { class: 'primary', type: 'button', style: 'max-width:420px', onclick: () => {
+        if (liff.isInClient()) liff.closeWindow(); else history.back();
+      } }, 'LINEに戻る')
+    ));
+    window.scrollTo(0, 0);
+  };
+
+  const checkIcon = () => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('width', '64'); svg.setAttribute('height', '64'); svg.setAttribute('viewBox', '0 0 64 64');
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', '送信完了');
+    const c = document.createElementNS(ns, 'circle');
+    c.setAttribute('cx', '32'); c.setAttribute('cy', '32'); c.setAttribute('r', '30'); c.setAttribute('fill', '#0E8A5F');
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', 'M19 33l9 9 17-19'); p.setAttribute('fill', 'none'); p.setAttribute('stroke', '#fff');
+    p.setAttribute('stroke-width', '6'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
+    svg.append(c, p);
+    return svg;
+  };
+
+  // ---------- はじめに ----------
+  const start = async () => {
+    try {
+      if (GAS_URL.indexOf('https://') !== 0) { showMessage('GAS_URL がまだ入ってないよ（index.html を確認してね）', true); return; }
+      await liff.init({ liffId: LIFF_ID });
+      if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      state.idToken = liff.getIDToken();
+      const p = readParams();
+      state.gid = p.gid; state.g = p.g;
+      if (!state.gid) { showMessage('グループのカードのボタンから開いてね', true); return; }
+
+      const r = await api({ action: 'load' });
+      if (!r.ok) { showMessage(r.error || '読み込めなかったよ', true); return; }
+      state.round = r.round; state.venue = r.venue; state.days = r.days; state.answers = r.answers || {};
+      if (!state.days.length) { showMessage('この会場に出せる候補日がないよ', true); return; }
+      renderForm(Object.keys(state.answers).length ? '前に送った回答が入ってるよ。直したいところだけ変えて送信してね' : '');
+    } catch (e) {
+      showMessage('読み込めなかったよ。いったん閉じて、もう一度開いてね（' + (e.message || e) + '）', true);
+    }
+  };
+  start();
+}
+</script>
 </body>
 </html>
