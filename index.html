@@ -58,14 +58,23 @@
 <script>
 {
   // ===== ここだけ書き換えてね =====
-  const GAS_URL = 'https://script.google.com/macros/s/AKfycbzawEtKCWUFE4bDyX70u9VvFk1y7Sa25rLw6djeoW8UmJkbcr0pzkAY3fu4BJ0k9PRySg/exec';   // https://script.google.com/macros/s/.../exec
+  const GAS_URL = 'ここにGASのウェブアプリのURLを入れる';   // https://script.google.com/macros/s/.../exec
   const LIFF_ID = '2013097954-8xfrioQY';                     // 本番用のLIFF ID
   // ================================
 
   const app = document.getElementById('app');
   const MARK = { o: '○', t: '△', x: '×' };
   const COLOR = { o: '#0E8A5F', t: '#E8892B', x: '#8A949E' };
-  const state = { idToken: '', gid: '', g: '', round: '', venue: '', days: [], answers: {} };
+  const state = { idToken: '', gid: '', g: '', round: '', venue: '', days: [], answers: {}, touched: false };
+  let tokenReady; // LINEの準備ができたら idToken が入る
+  const ready = new Promise(res => { tokenReady = res; });
+
+  // 前に開いたときの中身をこのスマホに覚えておく（次に開いたときすぐ出せるように）
+  const cacheKey = () => 'nittei:' + state.gid + '|' + state.g;
+  const loadCache = () => { try { return JSON.parse(localStorage.getItem(cacheKey()) || 'null'); } catch (e) { return null; } };
+  const saveCache = () => {
+    try { localStorage.setItem(cacheKey(), JSON.stringify({ round: state.round, venue: state.venue, days: state.days, answers: state.answers })); } catch (e) {}
+  };
 
   const el = (tag, attrs, ...kids) => {
     const n = document.createElement(tag);
@@ -94,12 +103,13 @@
     return { gid: p.get('gid') || '', g: p.get('g') || '' };
   };
 
+  const post = (obj) => fetch(GAS_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // GASに送るときはこれにしておく
+    body: JSON.stringify(obj)
+  });
   const api = async (payload) => {
-    const res = await fetch(GAS_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // GASに送るときはこれにしておく
-      body: JSON.stringify(Object.assign({ idToken: state.idToken, gid: state.gid, g: state.g }, payload))
-    });
+    const res = await post(Object.assign({ idToken: state.idToken, gid: state.gid, g: state.g }, payload));
     return res.json();
   };
 
@@ -128,6 +138,7 @@
     const box = el('section', { class: 'day' });
     const both = d.slots.length > 1
       ? el('button', { class: 'both', type: 'button', onclick: () => {
+          state.touched = true;
           d.slots.forEach(s => { state.answers[d.ymd + '|' + s.key] = 'o'; });
           box.replaceWith(renderDay(d)); updateCount();
         } }, '昼も夜も○')
@@ -141,6 +152,7 @@
           class: 'ans ' + v + (state.answers[key] === v ? ' on' : ''), type: 'button',
           'aria-label': d.label + ' ' + s.name + ' ' + { o: '参加できる', t: 'たぶん', x: '参加できない' }[v],
           onclick: () => {
+            state.touched = true;
             state.answers[key] = state.answers[key] === v ? undefined : v;
             if (!state.answers[key]) delete state.answers[key];
             box.replaceWith(renderDay(d)); updateCount();
@@ -162,18 +174,30 @@
   };
 
   // ---------- 送信 ----------
+  // 押したらすぐ完了画面を出して、裏で送る（送れたら「保存できたよ」に変わる）
   const send = async () => {
-    const btn = document.getElementById('send');
     if (!answeredSlots()) { alertInline('○△×を1つ以上選んでから送信してね'); return; }
-    btn.disabled = true; btn.textContent = '送信中…';
+    const sent = Object.assign({}, state.answers);
+    renderDone('saving');
     try {
-      const r = await api({ action: 'save', r: state.round, answers: state.answers });
+      await ready;
+      const r = await api({ action: 'save', r: state.round, answers: sent });
       if (!r.ok) throw new Error(r.error || '送信できなかったよ');
-      renderDone();
+      state.touched = false;
+      saveCache();
+      setDoneStatus('saved');
     } catch (e) {
-      btn.disabled = false; btn.textContent = '送信する';
-      alertInline(e.message || '送信できなかったよ。電波のいいところでもう一度押してね');
+      renderForm();
+      alertInline((e && e.message) || '送信できなかったよ。電波のいいところでもう一度押してね');
     }
+  };
+
+  const setDoneStatus = (st) => {
+    const s = document.getElementById('status'), back = document.getElementById('back');
+    if (!s) return;
+    s.textContent = st === 'saved' ? '保存できたよ✓' : '保存中…ちょっとだけ待ってね';
+    s.style.color = st === 'saved' ? '#0E8A5F' : '#4A5560';
+    if (back) back.disabled = st !== 'saved';
   };
 
   const alertInline = (msg) => {
@@ -183,7 +207,7 @@
   };
 
   // ---------- 送信できた画面 ----------
-  const renderDone = () => {
+  const renderDone = (status) => {
     const cnt = { o: 0, t: 0, x: 0, n: 0 };
     state.days.forEach(d => d.slots.forEach(s => { cnt[state.answers[d.ymd + '|' + s.key] || 'n']++; }));
     const rows = state.days.map(d => el('div', { class: 'row' },
@@ -197,16 +221,18 @@
     const chip = (label, bg, fg) => { const s = el('span', { text: label }); s.style.background = bg; if (fg) s.style.color = fg; return s; };
     app.replaceChildren(el('div', { class: 'center' },
       el('div', {}, checkIcon()),
-      el('h2', { text: '送信できたよ！', style: 'margin:0;font-size:22px' }),
+      el('h2', { text: '送信したよ！', style: 'margin:0;font-size:22px' }),
+      el('p', { id: 'status', style: 'margin:0;font-weight:800' }),
       el('p', { class: 'note', text: state.venue + ' ・ 第' + state.round + '回 日程調整' }),
       el('div', { class: 'chips' },
         chip('○ ' + cnt.o, COLOR.o), chip('△ ' + cnt.t, COLOR.t), chip('× ' + cnt.x, COLOR.x), chip('未 ' + cnt.n, '#EEF1F4', '#4A5560')),
       el('div', { class: 'list' }, rows),
       el('button', { class: 'secondary', type: 'button', style: 'max-width:420px', onclick: () => renderForm() }, '回答を直す'),
-      el('button', { class: 'primary', type: 'button', style: 'max-width:420px', onclick: () => {
+      el('button', { class: 'primary', type: 'button', id: 'back', style: 'max-width:420px', onclick: () => {
         if (liff.isInClient()) liff.closeWindow(); else history.back();
       } }, 'LINEに戻る')
     ));
+    setDoneStatus(status);
     window.scrollTo(0, 0);
   };
 
@@ -225,23 +251,47 @@
   };
 
   // ---------- はじめに ----------
+  const showData = (r, notice) => {
+    state.round = r.round; state.venue = r.venue; state.days = r.days; state.answers = r.answers || {};
+    renderForm(notice);
+  };
+  const prevNotice = () => Object.keys(state.answers).length ? '前に送った回答が入ってるよ。直したいところだけ変えて送信してね' : '';
+
   const start = async () => {
+    if (GAS_URL.indexOf('https://') !== 0) { showMessage('GAS_URL がまだ入ってないよ（index.html を確認してね）', true); return; }
+    post({ action: 'ping' }).catch(() => {}); // GASを先に起こしておく（待たない）
+
+    // 前に開いたことがあれば、LINEの準備を待たずにすぐ出す
+    const p0 = readParams();
+    state.gid = p0.gid; state.g = p0.g;
+    const cached = state.gid ? loadCache() : null;
+    if (cached && cached.days && cached.days.length) showData(cached, '');
+
     try {
-      if (GAS_URL.indexOf('https://') !== 0) { showMessage('GAS_URL がまだ入ってないよ（index.html を確認してね）', true); return; }
       await liff.init({ liffId: LIFF_ID });
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
       state.idToken = liff.getIDToken();
+      tokenReady();
       const p = readParams();
-      state.gid = p.gid; state.g = p.g;
+      if (p.gid) { state.gid = p.gid; state.g = p.g; }
       if (!state.gid) { showMessage('グループのカードのボタンから開いてね', true); return; }
 
       const r = await api({ action: 'load' });
       if (!r.ok) { showMessage(r.error || '読み込めなかったよ', true); return; }
-      state.round = r.round; state.venue = r.venue; state.days = r.days; state.answers = r.answers || {};
-      if (!state.days.length) { showMessage('この会場に出せる候補日がないよ', true); return; }
-      renderForm(Object.keys(state.answers).length ? '前に送った回答が入ってるよ。直したいところだけ変えて送信してね' : '');
+      if (!r.days.length) { showMessage('この会場に出せる候補日がないよ', true); return; }
+
+      const onDone = !!document.getElementById('status');
+      if (onDone) return; // もう送信を押してたら、そのまま
+      if (!cached || !state.touched || String(cached.round) !== String(r.round)) {
+        showData(r, prevNotice()); // まだ触ってない・回が変わった → 最新に入れかえ
+      } else {
+        state.days = r.days;       // 触ってる途中 → 選んだものはそのまま、日付だけ最新に
+        renderForm();
+      }
+      saveCache();
     } catch (e) {
-      showMessage('読み込めなかったよ。いったん閉じて、もう一度開いてね（' + (e.message || e) + '）', true);
+      tokenReady(); // 送信待ちがあれば、止まらずにエラーを出す
+      if (!cached) showMessage('読み込めなかったよ。いったん閉じて、もう一度開いてね（' + (e.message || e) + '）', true);
     }
   };
   start();
