@@ -37,7 +37,7 @@
   .primary:disabled { opacity: .6; }
   .secondary { width: 100%; min-height: 46px; border: 2px solid var(--green); border-radius: 12px; background: #fff;
                color: var(--green); font-size: 15px; font-weight: 800; font-family: inherit; }
-  .note { font-size: 12px; color: var(--sub); text-align: center; }
+  .note { font-size: 12px; color: var(--sub); text-align: center; white-space: pre-line; }
   .center { min-height: 70vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
             gap: 12px; padding: 24px; text-align: center; }
   .chips { display: flex; gap: 6px; width: 100%; max-width: 360px; }
@@ -81,7 +81,7 @@
 <script>
 {
   // ===== ここだけ書き換えてね =====
-  const GAS_URL = 'https://script.google.com/macros/s/AKfycbzawEtKCWUFE4bDyX70u9VvFk1y7Sa25rLw6djeoW8UmJkbcr0pzkAY3fu4BJ0k9PRySg/exec';   // https://script.google.com/macros/s/.../exec
+  const GAS_URL = 'ここにGASのウェブアプリのURLを入れる';   // https://script.google.com/macros/s/.../exec
   const LIFF_ID = '2013097954-8xfrioQY';                     // 本番用のLIFF ID
   // ================================
 
@@ -356,9 +356,22 @@
 
   // ---------- 規約のページ ----------
   // 最後までスクロールしないと「読んで同意する」が押せない
-  const termsStart = async () => {
-    const r = await api({ action: 'terms', k: state.k });
-    if (!r.ok) { showMessage(r.error || '読み込めなかったよ', true); return; }
+  // 規約はLINEの準備を待たずにすぐ読む。前に読んだことがあれば、このスマホに覚えた分をすぐ出す
+  const TERMS_CACHE = 'nittei-terms';
+  const termsBoot = () => {
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(TERMS_CACHE) || 'null'); } catch (e) {}
+    if (cached) termsShow(cached);
+    post({ action: 'termsText' }).then(res => res.json()).then(r => {
+      if (!r.ok) { if (!cached) showMessage(r.error || '読み込めなかったよ', true); return; }
+      try { localStorage.setItem(TERMS_CACHE, JSON.stringify(r)); } catch (e) {}
+      // 中身が変わっていて、まだ読み始めていなければ入れかえる
+      if (!cached || (cached.html !== r.html && scrollY < 50 && !document.getElementById('done'))) termsShow(r);
+    }).catch(() => { if (!cached) showMessage('読み込めなかったよ。電波のいいところで、もう一度開いてね', true); });
+  };
+
+  const termsShow = (r) => {
+    r.label = state.k;
     const article = el('article', { class: 'terms' });
     article.innerHTML = r.html; // GASで見出し・段落・リストだけに絞ってある（属性なし）
     const end = el('div', { id: 'end', style: 'height:1px' });
@@ -387,6 +400,7 @@
       try {
         await ready;
         const a = await api({ action: 'termsAgree', k: state.k });
+        if (a && a.ok) a.label = a.label || state.k;
         if (!a.ok) throw new Error(a.error || 'うまくいかなかったよ');
         removeEventListener('scroll', onScroll);
         termsDone(a);
@@ -398,14 +412,16 @@
   };
 
   const termsDone = (a) => {
-    app.replaceChildren(el('div', { class: 'center' },
+    app.replaceChildren(el('div', { class: 'center', id: 'done' },
       el('div', {}, checkIcon()),
       el('h2', { text: 'ようこそアニナゴへ！', style: 'margin:0;font-size:22px' }),
       el('p', { class: 'note', text: '規約を読んでくれてありがとう！下のボタンから' + a.label + 'のグループに入ってね' }),
       el('button', { class: 'primary', type: 'button', style: 'max-width:420px', onclick: () => {
         if (liff.isInClient()) liff.openWindow({ url: a.invite, external: false }); else location.href = a.invite;
       } }, a.label + 'のグループに入る'),
-      el('p', { class: 'note', text: '入ったら、ニックネームと好きなアニメを書いて自己紹介してね📅 オフ会の日程はグループの日程調整で決まるよ' })));
+      el('p', { class: 'note', style: 'line-height:1.7', text:
+        'グループのノートに、みんなが自己紹介を書いている場所があるよ📝 よかったらそこに書いてね（書かなくてもOK！）\n' +
+        'あいさつはおまかせだよ。気軽に話していってね😊' })));
     window.scrollTo(0, 0);
   };
 
@@ -422,7 +438,8 @@
 
     // 前に開いたことがあれば、LINEの準備を待たずにすぐ出す
     const p0 = readParams();
-    state.gid = p0.gid; state.g = p0.g; state.m = p0.m;
+    state.gid = p0.gid; state.g = p0.g; state.m = p0.m; state.k = p0.k;
+    if (state.m === 'terms') termsBoot();
     let attCached = null;
     if (state.m === 'att') {
       try { attCached = JSON.parse(localStorage.getItem(attCacheKey()) || 'null'); } catch (e) {}
@@ -438,7 +455,7 @@
       tokenReady();
       const p = readParams();
       if (p.gid) { state.gid = p.gid; state.g = p.g; state.m = p.m; }
-      if (p.m === 'terms') { state.k = p.k; await termsStart(); return; }
+      if (p.m === 'terms') { if (!state.k) { state.k = p.k; termsBoot(); } return; }
       if (!state.gid) { showMessage('グループのカードのボタンから開いてね', true); return; }
       if (state.m === 'att') { await attStart(null); return; }
 
@@ -457,7 +474,7 @@
       saveCache();
     } catch (e) {
       tokenReady(); // 送信待ちがあれば、止まらずにエラーを出す
-      if (!cached && !attCached) showMessage('読み込めなかったよ。いったん閉じて、もう一度開いてね（' + (e.message || e) + '）', true);
+      if (!cached && !attCached && state.m !== 'terms') showMessage('読み込めなかったよ。いったん閉じて、もう一度開いてね（' + (e.message || e) + '）', true);
     }
   };
   start();
