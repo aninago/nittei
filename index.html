@@ -64,6 +64,13 @@
   .names span { background: #E3F4EC; color: #0B6B4A; border-radius: 12px; padding: 3px 9px; font-size: 12px; font-weight: 700; }
   .names span.me { background: var(--green); color: #fff; }
   .ok { color: var(--green); font-weight: 800; }
+  .terms { background: #fff; border-radius: 14px; padding: 4px 16px 16px; font-size: 15px; line-height: 1.75; }
+  .terms h1, .terms h2, .terms h3, .terms h4 { font-size: 16px; margin: 18px 0 6px; color: var(--green); }
+  .terms p { margin: 8px 0; }
+  .terms ul, .terms ol { padding-left: 1.3em; margin: 8px 0; }
+  .terms blockquote { margin: 8px 0; padding: 6px 10px; border-left: 4px solid var(--line); color: var(--sub); }
+  .readbar { height: 4px; background: #E6EBF0; border-radius: 2px; overflow: hidden; margin-bottom: 8px; }
+  .readbar > div { height: 100%; width: 0; background: var(--green); transition: width .15s; }
   button:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
 </style>
 </head>
@@ -74,7 +81,7 @@
 <script>
 {
   // ===== ここだけ書き換えてね =====
-  const GAS_URL = 'https://script.google.com/macros/s/AKfycbzawEtKCWUFE4bDyX70u9VvFk1y7Sa25rLw6djeoW8UmJkbcr0pzkAY3fu4BJ0k9PRySg/exec';   // https://script.google.com/macros/s/.../exec
+  const GAS_URL = 'ここにGASのウェブアプリのURLを入れる';   // https://script.google.com/macros/s/.../exec
   const LIFF_ID = '2013097954-8xfrioQY';                     // 本番用のLIFF ID
   // ================================
 
@@ -116,7 +123,7 @@
       const inner = new URLSearchParams(st.includes('?') ? st.slice(st.indexOf('?') + 1) : st);
       inner.forEach((v, k) => { if (!p.get(k)) p.set(k, v); });
     }
-    return { gid: p.get('gid') || '', g: p.get('g') || '', m: p.get('m') || '' };
+    return { gid: p.get('gid') || '', g: p.get('g') || '', m: p.get('m') || '', k: p.get('k') || '' };
   };
 
   const post = (obj) => fetch(GAS_URL, {
@@ -347,6 +354,61 @@
     try { localStorage.setItem(attCacheKey(), JSON.stringify(r)); } catch (e) {}
   };
 
+  // ---------- 規約のページ ----------
+  // 最後までスクロールしないと「読んで同意する」が押せない
+  const termsStart = async () => {
+    const r = await api({ action: 'terms', k: state.k });
+    if (!r.ok) { showMessage(r.error || '読み込めなかったよ', true); return; }
+    const article = el('article', { class: 'terms' });
+    article.innerHTML = r.html; // GASで見出し・段落・リストだけに絞ってある（属性なし）
+    const end = el('div', { id: 'end', style: 'height:1px' });
+    const btn = el('button', { class: 'primary', type: 'button', id: 'agree', disabled: '' }, '最後まで読むと押せるよ');
+    const bar = el('div');
+    app.replaceChildren(
+      el('header', {},
+        el('div', { class: 'sub', text: r.label + 'のグループに入る前に' }),
+        el('h1', { text: r.title || 'アニナゴの規約' })),
+      el('main', {}, el('p', { class: 'note', text: '下までスクロールして読んでね' }), article, end),
+      el('footer', {}, el('div', { class: 'readbar' }, bar), btn));
+
+    const unlock = () => {
+      if (!btn.disabled || btn.dataset.done) return;
+      btn.disabled = false; btn.textContent = '読んで同意する'; bar.style.width = '100%';
+    };
+    const onScroll = () => {
+      const max = document.documentElement.scrollHeight - innerHeight;
+      bar.style.width = (max > 0 ? Math.min(100, Math.round(scrollY / max * 100)) : 100) + '%';
+    };
+    addEventListener('scroll', onScroll, { passive: true }); onScroll();
+    new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) unlock(); }).observe(end);
+
+    btn.addEventListener('click', async () => {
+      btn.disabled = true; btn.dataset.done = '1'; btn.textContent = '準備中…';
+      try {
+        await ready;
+        const a = await api({ action: 'termsAgree', k: state.k });
+        if (!a.ok) throw new Error(a.error || 'うまくいかなかったよ');
+        removeEventListener('scroll', onScroll);
+        termsDone(a);
+      } catch (e) {
+        btn.disabled = false; delete btn.dataset.done; btn.textContent = '読んで同意する';
+        alertInline((e && e.message) || 'うまくいかなかったよ。もう一度押してね');
+      }
+    });
+  };
+
+  const termsDone = (a) => {
+    app.replaceChildren(el('div', { class: 'center' },
+      el('div', {}, checkIcon()),
+      el('h2', { text: 'ようこそアニナゴへ！', style: 'margin:0;font-size:22px' }),
+      el('p', { class: 'note', text: '規約を読んでくれてありがとう！下のボタンから' + a.label + 'のグループに入ってね' }),
+      el('button', { class: 'primary', type: 'button', style: 'max-width:420px', onclick: () => {
+        if (liff.isInClient()) liff.openWindow({ url: a.invite, external: false }); else location.href = a.invite;
+      } }, a.label + 'のグループに入る'),
+      el('p', { class: 'note', text: '入ったら、ニックネームと好きなアニメを書いて自己紹介してね📅 オフ会の日程はグループの日程調整で決まるよ' })));
+    window.scrollTo(0, 0);
+  };
+
   // ---------- はじめに ----------
   const showData = (r, notice) => {
     state.round = r.round; state.venue = r.venue; state.days = r.days; state.answers = r.answers || {};
@@ -376,6 +438,7 @@
       tokenReady();
       const p = readParams();
       if (p.gid) { state.gid = p.gid; state.g = p.g; state.m = p.m; }
+      if (p.m === 'terms') { state.k = p.k; await termsStart(); return; }
       if (!state.gid) { showMessage('グループのカードのボタンから開いてね', true); return; }
       if (state.m === 'att') { await attStart(null); return; }
 
