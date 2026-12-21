@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ブログ連携</title>
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; background: #F6F8FA; color: #1B2228; }
+  .box { max-width: 420px; margin: 15vh auto 0; padding: 28px 22px; background: #fff; border-radius: 16px; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 10px; }
+  p { font-size: 14px; line-height: 1.7; color: #4A5560; margin: 0; }
+  .ok h1 { color: #0E8A5F; }
+  .ng h1 { color: #B3261E; }
+</style>
+</head>
+<body>
+<div class="box" id="box"><h1>連携しています…</h1><p>このままちょっと待ってね</p></div>
+<script src="config.js"></script>
+<script>
+{
+  const box = document.getElementById('box');
+  const show = (ok, title, text) => {
+    box.className = 'box ' + (ok ? 'ok' : 'ng');
+    box.replaceChildren();
+    const h = document.createElement('h1'); h.textContent = title;
+    const p = document.createElement('p'); p.textContent = text;
+    box.append(h, p);
+  };
+  const q = new URLSearchParams(location.search);
+  const gas = String((window.NITTEI_CONFIG || {}).GAS_URL || '');
+  // 戻ってきたURLからコードを消しておく（画面に残さない）
+  history.replaceState(null, '', location.pathname);
+
+  if (gas.indexOf('https://') !== 0) {
+    show(false, 'GASのURLがまだ入ってないよ', 'GitHubの config.js にGASのURLを入れてね');
+  } else if (!q.get('state')) {
+    show(false, 'このページは直接開かないよ', 'LINEで「ブログ連携」と送って、そのボタンから進んでね');
+  } else {
+    fetch(gas, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'wpToken', code: q.get('code') || '', state: q.get('state'), error: q.get('error') || '' })
+    }).then(r => r.json()).then(r => {
+      if (r.ok) show(true, '連携できたよ！🎉', r.message || 'LINEに戻ってね');
+      else show(false, 'うまくいかなかったよ', r.error || 'もう一度「ブログ連携」からやってね');
+    }).catch(() => show(false, 'うまくいかなかったよ', '電波のいいところで、LINEからもう一度「ブログ連携」をやってね'));
+  }
+}
+</script>
+</body>
+</html>

@@ -78,12 +78,12 @@
 <div id="app"><div class="center"><p class="note">読み込み中…</p></div></div>
 
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="config.js"></script>
 <script>
 {
-  // ===== ここだけ書き換えてね =====
-  const GAS_URL = 'https://script.google.com/macros/s/AKfycbzawEtKCWUFE4bDyX70u9VvFk1y7Sa25rLw6djeoW8UmJkbcr0pzkAY3fu4BJ0k9PRySg/exec';   // https://script.google.com/macros/s/.../exec
-  const LIFF_ID = '2013097954-8xfrioQY';                     // 本番用のLIFF ID
-  // ================================
+  // GASのURLは config.js に書く（このファイルを上書きしても消えないように）
+  const GAS_URL = String((window.NITTEI_CONFIG || {}).GAS_URL || '');
+  const LIFF_ID = '2013097954-8xfrioQY'; // 本番用のLIFF ID
 
   const app = document.getElementById('app');
   const MARK = { o: '○', t: '△', x: '×' };
@@ -401,6 +401,7 @@
         await ready;
         const a = await api({ action: 'termsAgree', k: state.k });
         if (a && a.ok) a.label = a.label || state.k;
+        if (a && !a.ok && a.contact !== undefined) { removeEventListener('scroll', onScroll); contactOwner(a); return; }
         if (!a.ok) throw new Error(a.error || 'うまくいかなかったよ');
         removeEventListener('scroll', onScroll);
         termsDone(a);
@@ -409,6 +410,17 @@
         alertInline((e && e.message) || 'うまくいかなかったよ。もう一度押してね');
       }
     });
+  };
+
+  // 連絡なしで退会したままの人：運営への連絡を案内する
+  const contactOwner = (a) => {
+    app.replaceChildren(el('div', { class: 'center' },
+      el('h2', { text: '入る前に、運営に連絡してね🙏', style: 'margin:0;font-size:20px' }),
+      el('p', { class: 'note', text: a.error }),
+      a.contact ? el('button', { class: 'primary', type: 'button', style: 'max-width:420px', onclick: () => {
+        if (liff.isInClient()) liff.openWindow({ url: a.contact, external: false }); else location.href = a.contact;
+      } }, '運営に連絡する') : null));
+    window.scrollTo(0, 0);
   };
 
   const termsDone = (a) => {
@@ -433,7 +445,7 @@
   const prevNotice = () => Object.keys(state.answers).length ? '前に送った回答が入ってるよ。直したいところだけ変えて送信してね' : '';
 
   const start = async () => {
-    if (GAS_URL.indexOf('https://') !== 0) { showMessage('GAS_URL がまだ入ってないよ（index.html を確認してね）', true); return; }
+    if (GAS_URL.indexOf('https://') !== 0) { showMessage('GASのURLがまだ入ってないよ（GitHubの config.js を確認してね）', true); return; }
     post({ action: 'ping' }).catch(() => {}); // GASを先に起こしておく（待たない）
 
     // 前に開いたことがあれば、LINEの準備を待たずにすぐ出す
