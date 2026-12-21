@@ -123,7 +123,7 @@
       const inner = new URLSearchParams(st.includes('?') ? st.slice(st.indexOf('?') + 1) : st);
       inner.forEach((v, k) => { if (!p.get(k)) p.set(k, v); });
     }
-    return { gid: p.get('gid') || '', g: p.get('g') || '', m: p.get('m') || '', k: p.get('k') || '' };
+    return { gid: p.get('gid') || '', g: p.get('g') || '', m: p.get('m') || '', k: p.get('k') || '', r: p.get('r') || '' };
   };
 
   const post = (obj) => fetch(GAS_URL, {
@@ -205,6 +205,7 @@
     try {
       await ready;
       const r = await api({ action: 'save', r: state.round, answers: sent });
+      if (!r.ok && r.closed) { showClosed(r.error); return; }
       if (!r.ok) throw new Error(r.error || '送信できなかったよ');
       state.touched = false;
       saveCache();
@@ -437,6 +438,17 @@
     window.scrollTo(0, 0);
   };
 
+  // 日程調整が終わっているとき
+  const showClosed = (text) => {
+    app.replaceChildren(el('div', { class: 'center' },
+      el('div', { style: 'font-size:48px', text: '🗓️' }),
+      el('h2', { text: 'この日程調整は終わってるよ', style: 'margin:0;font-size:20px' }),
+      el('p', { class: 'note', text: text || '日程が決まったら、グループのお知らせを見てね😊' }),
+      el('button', { class: 'primary', type: 'button', style: 'max-width:420px', onclick: () => {
+        if (liff.isInClient()) liff.closeWindow(); else history.back();
+      } }, 'LINEに戻る')));
+  };
+
   // ---------- はじめに ----------
   const showData = (r, notice) => {
     state.round = r.round; state.venue = r.venue; state.days = r.days; state.answers = r.answers || {};
@@ -471,7 +483,8 @@
       if (!state.gid) { showMessage('グループのカードのボタンから開いてね', true); return; }
       if (state.m === 'att') { await attStart(null); return; }
 
-      const r = await api({ action: 'load' });
+      const r = await api({ action: 'load', r: p.r || p0.r || '' });
+      if (!r.ok && r.closed) { showClosed(r.error); try { localStorage.removeItem(cacheKey()); } catch (e) {} return; }
       if (!r.ok) { showMessage(r.error || '読み込めなかったよ', true); return; }
       if (!r.days.length) { showMessage('この会場に出せる候補日がないよ', true); return; }
 
