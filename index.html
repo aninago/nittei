@@ -123,7 +123,7 @@
       const inner = new URLSearchParams(st.includes('?') ? st.slice(st.indexOf('?') + 1) : st);
       inner.forEach((v, k) => { if (!p.get(k)) p.set(k, v); });
     }
-    return { gid: p.get('gid') || '', g: p.get('g') || '', m: p.get('m') || '', k: p.get('k') || '', r: p.get('r') || '' };
+    return { gid: p.get('gid') || '', g: p.get('g') || '', m: p.get('m') || '', k: p.get('k') || '', r: p.get('r') || '', d: p.get('d') || '' };
   };
 
   const post = (obj) => fetch(GAS_URL, {
@@ -438,6 +438,45 @@
     window.scrollTo(0, 0);
   };
 
+  // ---------- 来なかった人を選ぶ（運営用） ----------
+  const ns = { title: '', people: [], pick: new Set() };
+  const nsRender = (notice, ok) => {
+    const list = ns.people.length
+      ? ns.people.map(p => {
+          const on = ns.pick.has(p.id);
+          const b = el('button', { type: 'button', class: 'att n' + (on ? ' on' : ''), style: 'width:100%;text-align:left;padding:0 14px',
+            onclick: () => { on ? ns.pick.delete(p.id) : ns.pick.add(p.id); nsRender(); } }, (on ? '✕ 来なかった：' : '') + p.name);
+          return b;
+        })
+      : [el('p', { class: 'note', text: '「参加する」の人がいないよ' })];
+    app.replaceChildren(
+      el('header', {}, el('div', { class: 'sub', text: '来なかった人を選ぶ' }), el('h1', { text: ns.title, style: 'font-size:18px' })),
+      el('main', {},
+        notice ? el('p', { class: ok ? 'note ok' : 'note err', text: notice }) : null,
+        el('p', { class: 'note', text: '「参加する」だったのに来なかった人だけタップしてね（' + ns.pick.size + '人選択中）' }),
+        el('section', { class: 'day' }, list)),
+      el('footer', {},
+        el('div', { class: 'attrow' },
+          el('button', { class: 'secondary', type: 'button', onclick: () => { ns.pick.clear(); nsSave(); } }, '全員来た'),
+          el('button', { class: 'primary', type: 'button', onclick: nsSave }, '送信する'))));
+  };
+  const nsSave = async () => {
+    nsRender('保存中…', true);
+    try {
+      await ready;
+      const r = await api({ action: 'nsSave', d: state.d, g: state.g, absent: Array.from(ns.pick) });
+      if (!r.ok) throw new Error(r.error);
+      ns.title = r.title; ns.people = r.people; ns.pick = new Set(r.people.filter(p => p.absent).map(p => p.id));
+      nsRender(ns.pick.size ? '記録したよ✓ 来なかった人：' + ns.pick.size + '人（キャンセルシートに入れたよ）' : '記録したよ✓ 全員来たね🎉', true);
+    } catch (e) { nsRender((e && e.message) || '保存できなかったよ'); }
+  };
+  const nsStart = async () => {
+    const r = await api({ action: 'nsLoad', d: state.d, g: state.g });
+    if (!r.ok) { showMessage(r.error || '読み込めなかったよ', true); return; }
+    ns.title = r.title; ns.people = r.people; ns.pick = new Set(r.people.filter(p => p.absent).map(p => p.id));
+    nsRender();
+  };
+
   // 日程調整が終わっているとき
   const showClosed = (text) => {
     app.replaceChildren(el('div', { class: 'center' },
@@ -480,6 +519,7 @@
       const p = readParams();
       if (p.gid) { state.gid = p.gid; state.g = p.g; state.m = p.m; }
       if (p.m === 'terms') { if (!state.k) { state.k = p.k; termsBoot(); } return; }
+      if (p.m === 'noshow') { state.d = p.d; state.g = p.g; await nsStart(); return; }
       if (!state.gid) { showMessage('グループのカードのボタンから開いてね', true); return; }
       if (state.m === 'att') { await attStart(null); return; }
 
